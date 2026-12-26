@@ -22,7 +22,13 @@ jobs:
         working-directory: ingest
         run: npm ci
 
+      - name: Test parsers
+        working-directory: ingest
+        run: npm test
+
       - name: Run ingest
+        id: ingest
+        continue-on-error: true
         working-directory: ingest
         run: npm run run
 
@@ -35,3 +41,9 @@ jobs:
             git commit -m "data: refresh"
             git push
           fi
+
+      - name: Report ingest failure
+        if: steps.ingest.outcome == 'failure'
+        run: |
+          echo "::error::A data source failed. Good series were kept; see the ingest step."
+          exit 1

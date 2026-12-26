@@ -1,82 +1,77 @@
 import React from "react";
-import { ActivityIndicator, Platform, StyleSheet, View } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import mobileAds from "react-native-google-mobile-ads";
+import * as SplashScreen from "expo-splash-screen";
+import * as SystemUI from "expo-system-ui";
 import { StatusBar } from "expo-status-bar";
-import {
-  Manrope_400Regular,
-  Manrope_500Medium,
-  Manrope_600SemiBold,
-  Manrope_700Bold,
-  Manrope_800ExtraBold,
-  useFonts
-} from "@expo-google-fonts/manrope";
+import { useFonts } from "expo-font";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+import { BricolageGrotesque_700Bold } from "@expo-google-fonts/bricolage-grotesque/700Bold";
+import { BricolageGrotesque_800ExtraBold } from "@expo-google-fonts/bricolage-grotesque/800ExtraBold";
+import { Manrope_500Medium } from "@expo-google-fonts/manrope/500Medium";
+import { Manrope_600SemiBold } from "@expo-google-fonts/manrope/600SemiBold";
+import { Manrope_700Bold } from "@expo-google-fonts/manrope/700Bold";
 import { DataProvider } from "./src/context/DataContext";
-import { LanguageProvider } from "./src/context/LanguageContext";
+import { SettingsProvider, useSettings } from "./src/context/SettingsContext";
+import { startAds } from "./src/lib/ads";
 import { RootNavigator } from "./src/navigation/RootNavigator";
 import { OnboardingScreen } from "./src/screens/OnboardingScreen";
-import { colors } from "./src/theme";
+import { ThemeProvider, useTheme } from "./src/theme";
 
-const ONBOARDING_KEY = "salary_costofliving_onboarding_v1";
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
-function AppContent() {
-  const [ready, setReady] = React.useState(false);
-  const [showOnboarding, setShowOnboarding] = React.useState(false);
+function Root() {
+  const { ready, onboarded, update } = useSettings();
+  const { c, isDark } = useTheme();
+  const [initial, setInitial] = React.useState<"Home" | "Pay">("Home");
+  const [fontsLoaded, fontError] = useFonts({
+    BricolageGrotesque_700Bold,
+    BricolageGrotesque_800ExtraBold,
+    Manrope_500Medium,
+    Manrope_600SemiBold,
+    Manrope_700Bold
+  });
+  const canShow = ready && (fontsLoaded || fontError !== null);
 
   React.useEffect(() => {
-    AsyncStorage.getItem(ONBOARDING_KEY)
-      .then((seen) => setShowOnboarding(seen !== "done"))
-      .finally(() => setReady(true));
-  }, []);
+    if (canShow) SplashScreen.hideAsync().catch(() => {});
+  }, [canShow]);
 
-  const finishOnboarding = React.useCallback(() => {
-    setShowOnboarding(false);
-    AsyncStorage.setItem(ONBOARDING_KEY, "done").catch(() => {});
-  }, []);
+  React.useEffect(() => {
+    if (ready && onboarded) startAds();
+  }, [ready, onboarded]);
 
-  if (!ready) return <LoadingScreen />;
-  if (showOnboarding) return <OnboardingScreen onDone={finishOnboarding} />;
-  return <RootNavigator />;
-}
+  React.useEffect(() => {
+    SystemUI.setBackgroundColorAsync(c.bg).catch(() => {});
+  }, [c]);
 
-function LoadingScreen() {
+  if (!canShow) return null;
+  if (!onboarded) {
+    return (
+      <OnboardingScreen
+        onDone={(start) => {
+          setInitial(start);
+          update({ onboarded: true });
+        }}
+      />
+    );
+  }
   return (
-    <View style={styles.loading}>
-      <ActivityIndicator color={colors.accent} />
-    </View>
+    <>
+      <StatusBar style={isDark ? "light" : "dark"} />
+      <RootNavigator initial={initial} />
+    </>
   );
 }
 
 export default function App() {
-  const [fontsLoaded] = useFonts({
-    Manrope_400Regular,
-    Manrope_500Medium,
-    Manrope_600SemiBold,
-    Manrope_700Bold,
-    Manrope_800ExtraBold
-  });
-
-  React.useEffect(() => {
-    if (Platform.OS === "android") {
-      mobileAds().initialize().catch(() => {});
-    }
-  }, []);
-
   return (
-    <LanguageProvider>
-      <DataProvider>
-        <StatusBar style="light" backgroundColor={colors.bg} />
-        {fontsLoaded ? <AppContent /> : <LoadingScreen />}
-      </DataProvider>
-    </LanguageProvider>
+    <SafeAreaProvider>
+      <SettingsProvider>
+        <ThemeProvider>
+          <DataProvider>
+            <Root />
+          </DataProvider>
+        </ThemeProvider>
+      </SettingsProvider>
+    </SafeAreaProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  loading: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.bg
-  }
-});

@@ -1,143 +1,152 @@
 import React from "react";
-import { Linking, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { Linking, Share, View } from "react-native";
 import Constants from "expo-constants";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { DATA_URL, useData } from "../context/DataContext";
-import { useLanguage } from "../context/LanguageContext";
-import type { Language } from "../types";
-import { formatGenerated } from "../lib/format";
+import { useNavigation } from "@react-navigation/native";
+import { useData } from "../context/DataContext";
+import { useSettings } from "../context/SettingsContext";
+import { last } from "../lib/stats";
+import { makeStyles, radius, space, useTheme } from "../theme";
 import { AdSlot } from "../components/AdSlot";
-import { AnimatedPressable } from "../components/AnimatedPressable";
-import { GlassCard } from "../components/GlassCard";
-import { ScreenHeader } from "../components/ScreenHeader";
-import { Segmented } from "../components/Segmented";
-import { colors, fonts, spacing, TAB_BAR_CLEARANCE, type } from "../theme";
+import { Press } from "../components/Press";
+import { Screen } from "../components/Screen";
+import { Txt } from "../components/Txt";
+import { Button, Panel, SectionTitle, Segmented, Sheet, type IconName } from "../components/ui";
 
+const STORE_URL = "https://play.google.com/store/apps/details?id=com.phoenixkola.kostojeteseshqiperi";
 const PRIVACY_URL = "https://github.com/PhoenixKola/salary-costofliving/blob/main/privacy-policy.md";
+const CPI_URL = "https://www.instat.gov.al/en/themes/prices/consumer-price-index/";
+const WAGE_URL = "https://www.instat.gov.al/en/themes/labour-market-and-education/wages/";
 
-function SettingsRow({
-  icon,
-  label,
-  value,
-  onPress
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  value?: string;
-  onPress?: () => void;
-}) {
-  const content = (
-    <View style={styles.row}>
-      <View style={styles.rowIcon}>
-        <Ionicons name={icon} size={18} color={colors.accent} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.rowLabel}>{label}</Text>
-        {value ? <Text style={styles.rowValue}>{value}</Text> : null}
-      </View>
-      {onPress ? <Ionicons name="chevron-forward" size={18} color={colors.textMuted} /> : null}
-    </View>
-  );
-
-  if (!onPress) return content;
+function Row({ icon, label, value, onPress }: { icon: IconName; label: string; value?: string; onPress: () => void }) {
+  const { c } = useTheme();
+  const s = useStyles();
   return (
-    <AnimatedPressable haptic onPress={onPress} scaleIn={0.98}>
-      {content}
-    </AnimatedPressable>
+    <Press onPress={onPress} style={s.row} accessibilityLabel={value ? `${label}, ${value}` : label}>
+      <Ionicons name={icon} size={20} color={c.pay} />
+      <Txt style={{ flex: 1 }}>{label}</Txt>
+      {value ? (
+        <Txt v="small" color={c.faint}>
+          {value}
+        </Txt>
+      ) : null}
+      <Ionicons name="chevron-forward" size={16} color={c.faint} />
+    </Press>
   );
 }
 
 export function SettingsScreen() {
-  const { lang, setLang, t } = useLanguage();
-  const { payload, cachedMode } = useData();
-  const version = Constants.expoConfig?.version ?? "1.0.0";
-  const updated = formatGenerated(payload?.generatedAt, lang);
+  const { lang, themeMode, t, f, update, clearPersonal, profile, scenarios } = useSettings();
+  const { eco } = useData();
+  const { c } = useTheme();
+  const nav = useNavigation();
+  const s = useStyles();
+  const [confirming, setConfirming] = React.useState(false);
+  const open = (url: string) => () => Linking.openURL(url).catch(() => {});
+  const cpiAt = last(eco?.cpi ?? []);
+  const wageAt = last(eco?.wage ?? []);
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <ScreenHeader title={t.settingsTitle} subtitle={t.appTagline} />
+    <Screen
+      title={t.settings}
+      needsData={false}
+      left={
+        <Press onPress={() => nav.goBack()} accessibilityLabel={t.back} style={s.back}>
+          <Ionicons name="arrow-back" size={21} color={c.ink} />
+        </Press>
+      }
+    >
+      <Panel>
+        <SectionTitle title={t.language} />
+        <Segmented
+          value={lang}
+          onChange={(v) => update({ lang: v })}
+          options={[
+            { key: "sq", label: "Shqip" },
+            { key: "en", label: "English" }
+          ]}
+        />
+        <SectionTitle title={t.appearance} />
+        <Segmented
+          value={themeMode}
+          onChange={(v) => update({ themeMode: v })}
+          options={[
+            { key: "system", label: t.themeSystem },
+            { key: "light", label: t.themeLight },
+            { key: "dark", label: t.themeDark }
+          ]}
+        />
+      </Panel>
 
-        <GlassCard>
-          <Text style={type.h2}>{t.language}</Text>
-          <View style={{ marginTop: spacing.md }}>
-            <Segmented
-              value={lang}
-              onChange={(v) => setLang(v as Language)}
-              options={[
-                { key: "sq", label: t.albanian, icon: "chatbubble-ellipses-outline" },
-                { key: "en", label: t.english, icon: "language-outline" }
-              ]}
-            />
-          </View>
-        </GlassCard>
+      <Panel style={{ gap: space.xs }}>
+        <SectionTitle title={t.sources} />
+        <Row
+          icon="pricetags-outline"
+          label={`${t.srcCpi}: INSTAT`}
+          value={cpiAt ? f.period(cpiAt.t) : undefined}
+          onPress={open(CPI_URL)}
+        />
+        <Row
+          icon="cash-outline"
+          label={`${t.srcWage}: INSTAT`}
+          value={wageAt ? f.period(wageAt.t) : undefined}
+          onPress={open(WAGE_URL)}
+        />
+        {eco?.housing ? (
+          <Row
+            icon="home-outline"
+            label={`${t.srcHousing}: ${eco.housing.source}`}
+            value={f.day(eco.housing.asOf)}
+            onPress={open(eco.housing.url)}
+          />
+        ) : null}
+      </Panel>
 
-        <GlassCard>
-          <Text style={type.h2}>{t.dataSection}</Text>
-          <View style={styles.sectionRows}>
-            <SettingsRow icon="server-outline" label={t.dataSource} value={t.dataSourceValue} />
-            <SettingsRow
-              icon={cachedMode ? "cloud-offline-outline" : "pulse-outline"}
-              label={t.lastUpdated}
-              value={`${cachedMode ? t.cached : t.live} · ${updated}`}
-            />
-            <SettingsRow icon="open-outline" label={t.openRaw} onPress={() => Linking.openURL(DATA_URL)} />
-          </View>
-        </GlassCard>
+      <Panel style={{ gap: space.xs }}>
+        <SectionTitle title={t.about} />
+        <Row
+          icon="share-social-outline"
+          label={t.shareApp}
+          onPress={() => Share.share({ message: `${t.shareMessage} ${STORE_URL}` }).catch(() => {})}
+        />
+        <Row icon="star-outline" label={t.rateApp} onPress={open(STORE_URL)} />
+        <Row icon="shield-checkmark-outline" label={t.privacy} onPress={open(PRIVACY_URL)} />
+        {profile || scenarios.length ? (
+          <Row icon="trash-outline" label={t.clearData} onPress={() => setConfirming(true)} />
+        ) : null}
+      </Panel>
 
-        <GlassCard>
-          <Text style={type.h2}>{t.aboutSection}</Text>
-          <View style={styles.sectionRows}>
-            <SettingsRow icon="phone-portrait-outline" label={t.version} value={version} />
-            <SettingsRow icon="share-outline" label={t.shareApp} onPress={() => Share.share({ message: t.shareMessage })} />
-            <SettingsRow icon="star-outline" label={t.rateApp} />
-            <SettingsRow icon="shield-checkmark-outline" label={t.privacyPolicy} onPress={() => Linking.openURL(PRIVACY_URL)} />
-          </View>
-        </GlassCard>
+      <Txt v="small" color={c.faint} style={{ textAlign: "center" }}>
+        {t.version} {Constants.expoConfig?.version}
+      </Txt>
+      <AdSlot />
 
-        <AdSlot />
-      </ScrollView>
-    </SafeAreaView>
+      <Sheet open={confirming} title={t.clearData} onClose={() => setConfirming(false)}>
+        <Txt color={c.sub}>{t.clearConfirm}</Txt>
+        <View style={{ flexDirection: "row", gap: space.sm }}>
+          <Button kind="quiet" label={t.cancel} onPress={() => setConfirming(false)} style={{ flex: 1 }} />
+          <Button
+            label={t.remove}
+            onPress={() => {
+              clearPersonal();
+              setConfirming(false);
+            }}
+            style={{ flex: 1 }}
+          />
+        </View>
+      </Sheet>
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
-  content: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: TAB_BAR_CLEARANCE,
-    gap: spacing.md
-  },
-  sectionRows: { marginTop: spacing.md },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    paddingVertical: 13,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border
-  },
-  rowIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 14,
+const useStyles = makeStyles((c) => ({
+  back: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.accentDim,
-    borderWidth: 1,
-    borderColor: colors.accentBorder
+    backgroundColor: c.surface
   },
-  rowLabel: {
-    fontFamily: fonts.bold,
-    fontSize: 14,
-    color: colors.text
-  },
-  rowValue: {
-    fontFamily: fonts.medium,
-    fontSize: 12,
-    color: colors.textMuted,
-    marginTop: 2
-  }
-});
+  row: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.md }
+}));

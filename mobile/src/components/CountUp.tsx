@@ -1,37 +1,47 @@
 import React from "react";
-import { Animated, Easing, Text, type StyleProp, type TextStyle } from "react-native";
+import { Animated, Easing } from "react-native";
+import { Txt } from "./Txt";
+import { useReducedMotion } from "./useReducedMotion";
 
-type Props = {
+type Props = Omit<React.ComponentProps<typeof Txt>, "children"> & {
   value: number;
-  format?: (n: number) => string;
-  duration?: number;
-  style?: StyleProp<TextStyle>;
+  format: (n: number) => string;
 };
 
-/** Text that counts up to `value` on mount / value change. */
-export function CountUp({ value, format = (n) => String(Math.round(n)), duration = 900, style }: Props) {
-  const anim = React.useRef(new Animated.Value(0)).current;
-  const [display, setDisplay] = React.useState(format(0));
-  const fromRef = React.useRef(0);
+/** Text that rolls from its previous value to the next one. */
+export function CountUp({ value, format, ...rest }: Props) {
+  const [shown, setShown] = React.useState(value);
+  const shownRef = React.useRef(value);
+  const reduced = useReducedMotion();
 
   React.useEffect(() => {
-    const from = fromRef.current;
-    const id = anim.addListener(({ value: p }) => {
-      setDisplay(format(from + (value - from) * p));
+    const from = shownRef.current;
+    if (from === value) return;
+    if (reduced) {
+      shownRef.current = value;
+      setShown(value);
+      return;
+    }
+    const anim = new Animated.Value(0);
+    anim.addListener(({ value: p }) => {
+      shownRef.current = from + (value - from) * p;
+      setShown(shownRef.current);
     });
-    anim.setValue(0);
     Animated.timing(anim, {
       toValue: 1,
-      duration,
+      duration: 450,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: false
-    }).start(() => {
-      fromRef.current = value;
-      setDisplay(format(value));
-    });
-    return () => anim.removeListener(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
+    }).start();
+    return () => {
+      anim.stopAnimation();
+      anim.removeAllListeners();
+    };
+  }, [value, reduced]);
 
-  return <Text style={style}>{display}</Text>;
+  return (
+    <Txt accessibilityLabel={format(value)} {...rest}>
+      {format(shown)}
+    </Txt>
+  );
 }

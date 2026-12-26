@@ -1,250 +1,251 @@
 import React from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
-import type { RootTabParamList } from "../navigation/RootNavigator";
-import { useData } from "../context/DataContext";
-import { useLanguage } from "../context/LanguageContext";
-import {
-  getCpiSeries,
-  getWageSeries,
-  realWageSeries,
-  yoyDelta,
-  yoySeries
-} from "../lib/calc";
-import { fmtCompact, fmtIndex, fmtPct, fmtPeriod, formatGenerated } from "../lib/format";
-import { GlowBackground } from "../components/GlowBackground";
-import { HeroStat } from "../components/HeroStat";
-import { StatTile } from "../components/StatTile";
-import { GlassCard } from "../components/GlassCard";
-import { AnimatedPressable } from "../components/AnimatedPressable";
-import { OfflineToast } from "../components/OfflineToast";
-import { Skeleton } from "../components/Skeleton";
-import { ErrorState } from "../components/ErrorState";
-import { Sparkline } from "../components/Sparkline";
-import { colors, fonts, spacing, TAB_BAR_CLEARANCE, type } from "../theme";
+import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
+import { useNavigation } from "@react-navigation/native";
+import type { Tabs } from "../navigation/RootNavigator";
+import { useData, type Economy } from "../context/DataContext";
+import { useSettings } from "../context/SettingsContext";
+import { useNetPay } from "../context/useNetPay";
+import { raiseCheck } from "../lib/stats";
+import { grossFromNet } from "../lib/tax";
+import { homeCost } from "../lib/housing";
+import { makeStyles, note, radius, space, useTheme } from "../theme";
+import { BarList } from "../components/Bars";
+import { CountUp } from "../components/CountUp";
+import { NoteFacts, NotePanel } from "../components/NotePanel";
+import { Press } from "../components/Press";
+import { Screen } from "../components/Screen";
+import { Txt } from "../components/Txt";
+import { Button, Panel, SectionTitle } from "../components/ui";
 
-type Props = BottomTabScreenProps<RootTabParamList, "Home">;
+type Nav = BottomTabNavigationProp<Tabs>;
 
-function greetingKey(): "greetingMorning" | "greetingDay" | "greetingEvening" {
-  const h = new Date().getHours();
-  if (h < 12) return "greetingMorning";
-  if (h < 18) return "greetingDay";
-  return "greetingEvening";
-}
+function PersonalHero({ eco }: { eco: Economy }) {
+  const { profile, t, f } = useSettings();
+  const { net } = useNetPay();
+  const nav = useNavigation<Nav>();
+  const check = profile ? raiseCheck(net, profile.since, eco.cpi) : null;
+  if (!profile || !check) return <CountryHero eco={eco} />;
 
-export function HomeScreen({ navigation }: Props) {
-  const { payload, loading, refreshing, cachedMode, error, refresh } = useData();
-  const { t, lang } = useLanguage();
-
-  const cpi = React.useMemo(() => getCpiSeries(payload), [payload]);
-  const wage = React.useMemo(() => getWageSeries(payload), [payload]);
-  const real = React.useMemo(() => realWageSeries(wage, cpi), [wage, cpi]);
-  const inflation = React.useMemo(() => yoySeries(cpi), [cpi]);
-
-  const latestInflation = inflation.length ? inflation[inflation.length - 1] : null;
-  const latestWage = wage.length ? wage[wage.length - 1] : null;
-  const latestReal = real.length ? real[real.length - 1] : null;
-  const wageDelta = React.useMemo(() => yoyDelta(wage), [wage]);
-  const realDelta = React.useMemo(() => yoyDelta(real), [real]);
-
-  if (!payload && error) {
-    return (
-      <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
-        <ErrorState
-          title={t.couldNotLoad}
-          subtitle={t.checkConnection}
-          actionLabel={t.tryAgain}
-          onAction={refresh}
-          detail={error}
-        />
-      </SafeAreaView>
-    );
-  }
-
-  const showSkeleton = loading && !payload;
+  const when = f.period(profile.since);
+  const flat = Math.abs(check.power) < 0.05;
+  const message = flat
+    ? t.heroEven
+    : check.power < 0
+      ? t.heroBehind(f.money(check.worth), when)
+      : t.heroAhead(when);
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
-      <GlowBackground />
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={refresh}
-            tintColor={colors.accent}
-            colors={[colors.accent]}
-            progressBackgroundColor={colors.bgElevated}
+    <Press onPress={() => nav.navigate("Pay")}>
+      <NotePanel>
+        <Txt v="label" color={note.sub}>
+          {t.heroYou}
+        </Txt>
+        <CountUp
+          v="hero"
+          color={flat ? note.ink : check.power < 0 ? note.price : note.pay}
+          value={check.power}
+          format={(n) => f.signedPct(n)}
+          style={{ marginTop: space.xs }}
+        />
+        <Txt v="label" color={note.sub}>
+          {t.heroSince(when)}
+        </Txt>
+        <Txt color={note.ink} style={{ marginTop: space.lg, maxWidth: 420 }}>
+          {message}
+        </Txt>
+        {check.power < 0 && !flat ? (
+          <NoteFacts
+            facts={[
+              { label: t.heroNeed, value: f.money(check.needed) },
+              { label: t.heroNeedGross, value: f.money(grossFromNet(check.needed)) }
+            ]}
           />
-        }
-      >
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.greeting}>{t[greetingKey()]} 👋</Text>
-            <Text style={type.h1}>{t.appName}</Text>
-          </View>
-          <View style={styles.updatedPill}>
-            <Ionicons
-              name={cachedMode ? "cloud-offline-outline" : "pulse-outline"}
-              size={13}
-              color={cachedMode ? colors.warning : colors.accent}
-            />
-            <Text style={styles.updatedTxt}>
-              {formatGenerated(payload?.generatedAt, lang)}
-            </Text>
-          </View>
-        </View>
-
-        {cachedMode ? <OfflineToast message={t.offline} /> : null}
-
-        {showSkeleton ? (
-          <>
-            <GlassCard>
-              <Skeleton width={140} height={14} style={{ marginBottom: 14 }} />
-              <Skeleton width={220} height={52} style={{ marginBottom: 14 }} />
-              <Skeleton height={56} />
-            </GlassCard>
-            <View style={styles.tileRow}>
-              <GlassCard style={{ flex: 1 }}>
-                <Skeleton width={80} height={12} style={{ marginBottom: 10 }} />
-                <Skeleton width={100} height={24} />
-              </GlassCard>
-              <GlassCard style={{ flex: 1 }}>
-                <Skeleton width={80} height={12} style={{ marginBottom: 10 }} />
-                <Skeleton width={100} height={24} />
-              </GlassCard>
-            </View>
-          </>
-        ) : (
-          <>
-            {/* Hero: purchasing power */}
-            {latestReal ? (
-              <HeroStat
-                title={t.heroTitle}
-                value={latestReal.v}
-                format={fmtIndex}
-                delta={realDelta}
-                deltaSuffix={t.vsLastYear}
-                caption={t.heroCaption}
-                spark={real.map((p) => p.v)}
-                periodLabel={fmtPeriod(latestReal.t, lang)}
-              />
-            ) : null}
-
-            {/* Quick tiles */}
-            <View style={styles.tileRow}>
-              <StatTile
-                label={t.inflationYoy}
-                value={latestInflation ? fmtPct(latestInflation.v) : t.noData}
-                delta={null}
-                spark={inflation.slice(-24).map((p) => p.v)}
-                sparkColor={colors.chartAlt}
-              />
-              <StatTile
-                label={t.avgWage}
-                value={latestWage ? fmtCompact(latestWage.v) : t.noData}
-                unit={latestWage ? "ALL" : undefined}
-                delta={wageDelta}
-                spark={wage.map((p) => p.v)}
-              />
-            </View>
-
-            {/* Trends teaser */}
-            <AnimatedPressable
-              onPress={() => navigation.navigate("Trends")}
-              haptic
-              scaleIn={0.98}
-            >
-              <GlassCard style={styles.teaser} padded={false}>
-                <View style={styles.teaserInner}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.teaserTitle}>{t.seeTrends}</Text>
-                    <Text style={styles.teaserSub}>{t.seeTrendsSub}</Text>
-                  </View>
-                  {cpi.length > 1 ? (
-                    <Sparkline
-                      values={cpi.slice(-36).map((p) => p.v)}
-                      width={80}
-                      height={36}
-                      color={colors.chartAlt}
-                      endDot={false}
-                    />
-                  ) : null}
-                  <Ionicons name="chevron-forward" size={20} color={colors.accent} />
-                </View>
-              </GlassCard>
-            </AnimatedPressable>
-          </>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+        ) : null}
+      </NotePanel>
+    </Press>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: colors.bg
-  },
-  content: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: TAB_BAR_CLEARANCE,
-    gap: spacing.md
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    justifyContent: "space-between",
-    marginBottom: spacing.xs
-  },
-  greeting: {
-    fontFamily: fonts.semibold,
-    fontSize: 13,
-    color: colors.textMuted,
-    marginBottom: 2
-  },
-  updatedPill: {
-    flexDirection: "row",
+function CountryHero({ eco }: { eco: Economy }) {
+  const { t, f } = useSettings();
+  const nav = useNavigation<Nav>();
+  const power = eco.realYoy ?? 0;
+  return (
+    <NotePanel>
+      <Txt v="label" color={note.sub}>
+        {t.heroCountry}
+      </Txt>
+      <CountUp
+        v="hero"
+        color={power < 0 ? note.price : note.pay}
+        value={power}
+        format={(n) => f.signedPct(n)}
+        style={{ marginTop: space.xs }}
+      />
+      <Txt v="label" color={note.sub}>
+        {t.heroCountrySince}
+      </Txt>
+      <Txt color={note.ink} style={{ marginTop: space.lg, marginBottom: space.lg, maxWidth: 420 }}>
+        {power < 0 ? t.heroCountryDown : t.heroCountryUp}
+      </Txt>
+      <Press
+        onPress={() => nav.navigate("Pay")}
+        style={{
+          minHeight: 50,
+          borderRadius: radius.md,
+          backgroundColor: note.ink,
+          alignItems: "center",
+          justifyContent: "center"
+        }}
+      >
+        <Txt v="strong" color={note.bg}>
+          {t.addSalary}
+        </Txt>
+      </Press>
+    </NotePanel>
+  );
+}
+
+function Fact({ label, value, detail, color }: { label: string; value: string; detail: string; color?: string }) {
+  const { c } = useTheme();
+  const s = useStyles();
+  return (
+    <View style={s.fact} accessible accessibilityLabel={`${label}: ${value}, ${detail}`}>
+      <Txt v="small" color={c.sub}>
+        {label}
+      </Txt>
+      <Txt v="heading" color={color} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Txt>
+      <Txt v="small" color={c.faint}>
+        {detail}
+      </Txt>
+    </View>
+  );
+}
+
+function Today({ eco }: { eco: Economy }) {
+  const { t, f } = useSettings();
+  const { c } = useTheme();
+  const s = useStyles();
+  const { average, median, minimum } = eco.gross;
+  return (
+    <Panel>
+      <SectionTitle title={t.today} />
+      <View style={s.facts}>
+        {eco.inflationNow ? (
+          <Fact
+            label={t.inflation}
+            value={f.pct(eco.inflationNow.v)}
+            detail={f.period(eco.inflationNow.t)}
+            color={c.price}
+          />
+        ) : null}
+        {average ? (
+          <Fact
+            label={t.averageWage}
+            value={f.money(average)}
+            detail={eco.wageYoy !== null ? `${f.signedPct(eco.wageYoy)} ${t.yearly}` : t.gross}
+            color={c.pay}
+          />
+        ) : null}
+        {median ? <Fact label={t.medianWage} value={f.money(median)} detail={t.medianHint} /> : null}
+        {minimum ? <Fact label={t.minimumWage} value={f.money(minimum)} detail={t.gross} /> : null}
+      </View>
+    </Panel>
+  );
+}
+
+export function HomeScreen() {
+  const { t, f } = useSettings();
+  const { eco } = useData();
+  const { net, mine } = useNetPay();
+  const { c } = useTheme();
+  const nav = useNavigation<Nav>();
+  const s = useStyles();
+
+  const movers = [...(eco?.divisions ?? [])]
+    .filter((d) => (d.yoy ?? 0) > 0)
+    .sort((a, b) => (b.yoy ?? 0) - (a.yoy ?? 0))
+    .slice(0, 4);
+  const tirana = eco?.housing?.cities.find((p) => p.id === "tirane");
+  const m2 = tirana && eco?.housing && net > 0 ? homeCost(tirana.sale, eco.housing.eurAll, 1, net) : null;
+
+  return (
+    <Screen
+      title={t.appName}
+      right={
+        <Press onPress={() => nav.navigate("Settings")} accessibilityLabel={t.settings} style={s.gear}>
+          <Ionicons name="settings-outline" size={21} color={c.ink} />
+        </Press>
+      }
+    >
+      {eco ? (
+        <>
+          <PersonalHero eco={eco} />
+          <Today eco={eco} />
+          {m2 ? (
+            <Press onPress={() => nav.navigate("Homes")}>
+              <Panel style={s.m2}>
+                <View style={s.tile}>
+                  <Txt v="heading" color={c.pay}>
+                    m²
+                  </Txt>
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Txt v="small" color={c.sub}>
+                    {t.m2Title}
+                  </Txt>
+                  <Txt v="heading">{f.money(m2.perM2)}</Txt>
+                  <Txt v="small" color={c.sub}>
+                    {t.m2Body(f.fixed(m2.monthsPerM2, 1), mine)}
+                  </Txt>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color={c.faint} />
+              </Panel>
+            </Press>
+          ) : null}
+          {movers.length ? (
+            <Panel>
+              <SectionTitle title={t.moversTitle} sub={t.moversSub} />
+              <BarList
+                bars={movers.map((d) => ({
+                  key: d.code,
+                  label: t.divisions[d.code],
+                  value: d.yoy ?? 0,
+                  text: f.signedPct(d.yoy ?? 0),
+                  color: c.price
+                }))}
+              />
+              <Button kind="quiet" label={t.allPrices} onPress={() => nav.navigate("Prices")} />
+            </Panel>
+          ) : null}
+        </>
+      ) : null}
+    </Screen>
+  );
+}
+
+const useStyles = makeStyles((c) => ({
+  gear: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.pill,
     alignItems: "center",
-    gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 999,
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginBottom: 4
+    justifyContent: "center",
+    backgroundColor: c.surface
   },
-  updatedTxt: {
-    fontFamily: fonts.semibold,
-    fontSize: 11,
-    color: colors.textMuted
-  },
-  tileRow: {
-    flexDirection: "row",
-    gap: spacing.md
-  },
-  teaser: {},
-  teaserInner: {
-    flexDirection: "row",
+  facts: { flexDirection: "row", flexWrap: "wrap", rowGap: space.lg, columnGap: space.lg },
+  fact: { flexGrow: 1, flexBasis: "42%", gap: 1 },
+  m2: { flexDirection: "row", alignItems: "center" },
+  tile: {
+    width: 64,
+    height: 64,
+    borderRadius: radius.sm,
     alignItems: "center",
-    gap: spacing.md,
-    padding: spacing.lg
-  },
-  teaserTitle: {
-    fontFamily: fonts.bold,
-    fontSize: 15,
-    color: colors.text,
-    marginBottom: 2
-  },
-  teaserSub: {
-    fontFamily: fonts.medium,
-    fontSize: 12,
-    color: colors.textMuted
+    justifyContent: "center",
+    backgroundColor: c.paySoft
   }
-});
+}));

@@ -1,56 +1,56 @@
 import React from "react";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
-import { DarkTheme, NavigationContainer } from "@react-navigation/native";
-import { PillTabBar, type TabMeta } from "./PillTabBar";
-import { HomeScreen } from "../screens/HomeScreen";
-import { TrendsScreen } from "../screens/TrendsScreen";
+import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
+import { useSettings } from "../context/SettingsContext";
+import { useTheme } from "../theme";
 import { BudgetScreen } from "../screens/BudgetScreen";
+import { HomesScreen } from "../screens/HomesScreen";
+import { HomeScreen } from "../screens/HomeScreen";
+import { PayScreen } from "../screens/PayScreen";
+import { PricesScreen } from "../screens/PricesScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
-import { useLanguage } from "../context/LanguageContext";
-import { colors } from "../theme";
+import { TabBar, type TabMeta } from "./TabBar";
 
-export type RootTabParamList = {
+export type Tabs = {
   Home: undefined;
-  Trends: undefined;
+  Pay: undefined;
+  Prices: undefined;
+  Homes: undefined;
   Budget: undefined;
   Settings: undefined;
 };
 
-const Tab = createBottomTabNavigator<RootTabParamList>();
+const Tab = createBottomTabNavigator<Tabs>();
 
-const navTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    background: colors.bg,
-    card: colors.bgElevated,
-    border: colors.border,
-    primary: colors.accent,
-    text: colors.text
-  }
-};
+export function RootNavigator({ initial }: { initial: "Home" | "Pay" }) {
+  const { t } = useSettings();
+  const { c, isDark } = useTheme();
 
-export function RootNavigator() {
-  const { t } = useLanguage();
+  const navTheme = React.useMemo(() => {
+    const base = isDark ? DarkTheme : DefaultTheme;
+    return { ...base, colors: { ...base.colors, background: c.bg, card: c.surface, text: c.ink, border: c.line } };
+  }, [c, isDark]);
 
-  const meta: Record<string, TabMeta> = {
-    Home: { icon: "home-outline", iconActive: "home", label: t.tabHome },
-    Trends: { icon: "trending-up-outline", iconActive: "trending-up", label: t.tabTrends },
-    Budget: { icon: "wallet-outline", iconActive: "wallet", label: t.tabBudget },
-    Settings: { icon: "settings-outline", iconActive: "settings", label: t.tabSettings }
+  const meta: TabMeta = {
+    Home: { icon: "home-outline", active: "home", label: t.tabHome },
+    Pay: { icon: "cash-outline", active: "cash", label: t.tabPay },
+    Prices: { icon: "pricetags-outline", active: "pricetags", label: t.tabPrices },
+    Homes: { icon: "business-outline", active: "business", label: t.tabHomes },
+    Budget: { icon: "wallet-outline", active: "wallet", label: t.tabBudget }
   };
 
   return (
     <NavigationContainer theme={navTheme}>
       <Tab.Navigator
-        screenOptions={{
-          headerShown: false,
-          sceneStyle: { backgroundColor: colors.bg }
-        }}
-        tabBar={(props) => <PillTabBar {...props} meta={meta} />}
+        initialRouteName={initial}
+        backBehavior="history"
+        screenOptions={{ headerShown: false, animation: "fade" }}
+        tabBar={(props) => <TabBar {...props} meta={meta} />}
       >
         <Tab.Screen name="Home" component={HomeScreen} />
-        <Tab.Screen name="Trends" component={TrendsScreen} />
+        <Tab.Screen name="Pay" component={PayScreen} />
+        <Tab.Screen name="Prices" component={PricesScreen} />
+        <Tab.Screen name="Homes" component={HomesScreen} />
         <Tab.Screen name="Budget" component={BudgetScreen} />
         <Tab.Screen name="Settings" component={SettingsScreen} />
       </Tab.Navigator>
